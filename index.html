@@ -1,0 +1,1159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>온실효과 탐구 워크북</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dom-to-image/2.6.0/dom-to-image.min.js"></script>
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <style>
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: #f0fdf4; /* 약간의 녹색 톤 */
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            border-radius: 1rem;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
+        }
+        #scale-container {
+            width: 1200px;
+            height: 800px;
+            position: absolute;
+            transform-origin: center center;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.2); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.3); }
+        
+        .btn {
+            transition: all 0.2s ease;
+        }
+        .btn:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="scale-container">
+        <!-- Header -->
+        <header id="header-area" class="w-full flex justify-between items-center mb-4 shrink-0 transition-opacity duration-300">
+            <h1 class="text-3xl font-bold text-green-800 tracking-tight flex items-center gap-2">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                온실효과 탐구 워크북
+            </h1>
+            <div id="stage-indicator" class="flex gap-2">
+                <!-- Dots injected via JS -->
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main id="app-content" class="w-full flex-1 relative flex gap-4"></main>
+
+        <!-- Footer / Navigation -->
+        <footer id="footer-area" class="w-full flex justify-between items-center mt-4 shrink-0 glass-panel p-3">
+            <button id="btn-prev" class="btn px-6 py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed">이전 단계</button>
+            
+            <!-- Speed Controls (Only visible in Stage 1-3) -->
+            <div id="speed-controls" class="hidden flex gap-2 items-center bg-white/50 px-4 py-2 rounded-full border border-gray-200">
+                <span class="text-sm font-bold text-gray-600 mr-2">실험 속도</span>
+                <button class="speed-btn w-10 h-10 rounded-full text-sm font-bold bg-white text-gray-600 hover:bg-green-100 border border-gray-200" data-speed="0.5">0.5x</button>
+                <button class="speed-btn w-10 h-10 rounded-full text-sm font-bold bg-green-500 text-white shadow-md border border-green-600" data-speed="1">1x</button>
+                <button class="speed-btn w-10 h-10 rounded-full text-sm font-bold bg-white text-gray-600 hover:bg-green-100 border border-gray-200" data-speed="2">2x</button>
+                <button class="speed-btn w-10 h-10 rounded-full text-sm font-bold bg-white text-gray-600 hover:bg-green-100 border border-gray-200" data-speed="5">5x</button>
+            </div>
+
+            <button id="btn-next" class="btn px-6 py-2 rounded-lg bg-green-600 text-white font-semibold shadow-md hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed">다음 단계</button>
+        </footer>
+    </div>
+
+<script>
+    // --- Global State ---
+    const state = {
+        stage: 0,
+        maxStage: 6,
+        answers: { 1: '', 2: '', 3: '', 4: '' },
+        hintsUsed: { 1: 0, 2: 0, 3: 0 },
+        studentInfo: { grade: '', class: '', num: '', name: '' },
+        speed: 1,
+        isSimulating: false,
+        time: 0,
+        atmosphereOn: false,
+        data: {
+            1: { time: [], temp: [] },
+            2: { time: [], tempBare: [], tempGlass: [] }
+        },
+        maxSimTime: 100,
+        // Validation check flags
+        validations: {
+            1: false, 2: false, 3: false
+        }
+    };
+
+    const keywords = {
+        1: ['평형'],
+        2: ['온실'],
+        3: ['방출', '재복사']
+    };
+
+    // --- Core Logic & Scaling ---
+    function updateScale() {
+        const container = document.getElementById('scale-container');
+        const scaleX = window.innerWidth / 1200;
+        const scaleY = window.innerHeight / 800;
+        const scale = Math.min(scaleX, scaleY) * 0.95; // Add slight padding
+        container.style.transform = `scale(${scale})`;
+    }
+    window.addEventListener('resize', updateScale);
+    updateScale();
+
+    function init() {
+        bindEvents();
+        renderStage();
+    }
+
+    function bindEvents() {
+        document.getElementById('btn-prev').addEventListener('click', () => {
+            if (state.stage > 0) { state.stage--; renderStage(); }
+        });
+        document.getElementById('btn-next').addEventListener('click', () => {
+            if (state.stage < state.maxStage) { state.stage++; renderStage(); }
+        });
+
+        document.querySelectorAll('.speed-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const s = parseFloat(e.target.dataset.speed);
+                state.speed = s;
+                document.querySelectorAll('.speed-btn').forEach(b => {
+                    b.className = "speed-btn w-10 h-10 rounded-full text-sm font-bold bg-white text-gray-600 hover:bg-green-100 border border-gray-200";
+                });
+                e.target.className = "speed-btn w-10 h-10 rounded-full text-sm font-bold bg-green-500 text-white shadow-md border border-green-600";
+            });
+        });
+    }
+
+    // --- Rendering Logic ---
+    function renderStage() {
+        const content = document.getElementById('app-content');
+        const header = document.getElementById('header-area');
+        const footer = document.getElementById('footer-area');
+        const speedControls = document.getElementById('speed-controls');
+        
+        // Reset simulation states
+        state.isSimulating = false;
+        cancelAnimationFrame(animationFrameId);
+
+        // Update Dots
+        const indicator = document.getElementById('stage-indicator');
+        if (state.stage > 0 && state.stage < 6) {
+            header.style.opacity = '1';
+            indicator.innerHTML = Array.from({length: 5}, (_, i) => `
+                <div class="w-3 h-3 rounded-full ${i + 1 === state.stage ? 'bg-green-600' : 'bg-gray-300'}"></div>
+            `).join('');
+        } else {
+            indicator.innerHTML = '';
+            if(state.stage === 0) header.style.opacity = '0';
+            else header.style.opacity = '1';
+        }
+
+        // Toggle Speed Controls
+        if (state.stage >= 1 && state.stage <= 3) {
+            speedControls.classList.remove('hidden');
+        } else {
+            speedControls.classList.add('hidden');
+        }
+
+        // Button States
+        document.getElementById('btn-prev').disabled = state.stage === 0;
+        document.getElementById('btn-next').disabled = state.stage === state.maxStage;
+        if(state.stage === 0 || state.stage === state.maxStage) {
+            footer.classList.add('hidden');
+        } else {
+            footer.classList.remove('hidden');
+        }
+
+        switch(state.stage) {
+            case 0: renderIntro(content); break;
+            case 1: renderStage1(content); break;
+            case 2: renderStage2(content); break;
+            case 3: renderStage3(content); break;
+            case 4: renderStage4(content); break;
+            case 5: renderStage5(content); break;
+            case 6: renderStage6(content); break;
+        }
+
+        checkNextButtonCondition();
+    }
+
+    function checkNextButtonCondition() {
+        const nextBtn = document.getElementById('btn-next');
+        let canProceed = true;
+
+        if (state.stage >= 1 && state.stage <= 3) {
+            // Must have some answer to proceed, keyword logic is checked later for report
+            const ans = state.answers[state.stage].trim();
+            if(ans.length < 2) canProceed = false;
+            
+            // For report validation
+            let hasKeyword = false;
+            keywords[state.stage].forEach(kw => {
+                if(ans.includes(kw)) hasKeyword = true;
+            });
+            state.validations[state.stage] = hasKeyword;
+        }
+
+        if (state.stage === 4) {
+            if(state.answers[4].trim().length < 10) canProceed = false;
+        }
+
+        if (state.stage === 5) {
+            const si = state.studentInfo;
+            if(!si.grade || !si.class || !si.num || !si.name.trim()) canProceed = false;
+        }
+
+        nextBtn.disabled = !canProceed;
+    }
+
+    function handleAnswerInput(stageNum, value) {
+        state.answers[stageNum] = value;
+        checkNextButtonCondition();
+        // Update live validation UI if exists
+        const statusEl = document.getElementById(`status-${stageNum}`);
+        if(statusEl) {
+            let hasKeyword = false;
+            keywords[stageNum].forEach(kw => {
+                if(value.includes(kw)) hasKeyword = true;
+            });
+            if(hasKeyword) {
+                statusEl.innerHTML = `<span class="text-green-600 font-bold flex items-center gap-1"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg> 핵심 개념 포함됨!</span>`;
+            } else {
+                statusEl.innerHTML = `<span class="text-gray-400 text-sm">핵심 키워드를 찾아 입력하세요.</span>`;
+            }
+        }
+    }
+
+    // --- Templates & Layout Builders ---
+    function getSplitLayout(leftContent, rightTopContent, rightBottomContent) {
+        return `
+            <div class="w-[60%] h-full glass-panel flex flex-col p-4 relative shrink-0">
+                ${leftContent}
+            </div>
+            <div class="w-[40%] h-full flex flex-col gap-4 shrink-0">
+                <div class="flex-[4] glass-panel p-6 flex flex-col justify-center relative">
+                    ${rightTopContent}
+                </div>
+                <div class="flex-[6] glass-panel p-6 flex flex-col relative">
+                    ${rightBottomContent}
+                </div>
+            </div>
+        `;
+    }
+
+    function getHintUI(stageNum) {
+        const hintLevel = state.hintsUsed[stageNum];
+        let hintHtml = '';
+        
+        if (hintLevel === 0) {
+            hintHtml = `<button onclick="useHint(${stageNum})" class="text-sm bg-yellow-100 text-yellow-800 px-4 py-2 rounded-lg hover:bg-yellow-200 transition-colors border border-yellow-300 shadow-sm flex items-center gap-2 mt-4 self-start">💡 힌트 보기</button>`;
+        } else if (hintLevel === 1) {
+            let hintText = stageNum === 1 ? "온도가 계속 올라가다가 더 이상 오르지 않고 일정해지는 상태를 생각해 보세요." : 
+                           stageNum === 2 ? "열이 빠져나가지 못하게 가두는 역할을 하는 공간을 무엇이라고 부를까요?" :
+                           "들어온 에너지만큼 다시 우주로 내보내는 과정을 생각해 보세요.";
+            hintHtml = `
+                <div class="mt-4 p-4 bg-yellow-50 border border-yellow-200 rounded-lg text-sm text-gray-700 relative">
+                    <span class="font-bold text-yellow-600 block mb-1">힌트 1단계:</span>
+                    ${hintText}
+                    <button onclick="useHint(${stageNum})" class="absolute top-2 right-2 text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300">다음 힌트</button>
+                </div>
+            `;
+        } else if (hintLevel === 2) {
+            let hintText = stageNum === 1 ? "들어오는 에너지와 나가는 에너지가 같아지는 복사 [ O O ] 상태에 도달한다." : 
+                           stageNum === 2 ? "유리관이 지구의 대기처럼 작용하여 [ O O ] 효과를 일으킨다." :
+                           "대기가 지표에서 [ O O ]된 에너지를 흡수했다가 지표로 [ 재 O O ]한다.";
+            hintHtml = `
+                <div class="mt-4 p-4 bg-yellow-50 border-l-4 border-yellow-400 rounded-lg text-sm text-gray-700 relative">
+                    <span class="font-bold text-yellow-600 block mb-1">힌트 2단계 (문장 채우기):</span>
+                    ${hintText}
+                    <button onclick="useHint(${stageNum})" class="absolute top-2 right-2 text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300">결정적 힌트</button>
+                </div>
+            `;
+        } else {
+            let options = stageNum === 1 ? ['팽창', '평형', '수축'] : 
+                          stageNum === 2 ? ['온실', '냉장', '진공'] : 
+                          ['흡수', '반사', '방출(재복사)'];
+            
+            hintHtml = `
+                <div class="mt-4 p-4 bg-yellow-100 rounded-lg border border-yellow-300">
+                    <span class="font-bold text-yellow-700 block mb-2">힌트 3단계 (객관식): 다음 중 알맞은 단어를 선택하세요.</span>
+                    <div class="flex gap-2">
+                        ${options.map(opt => `<button onclick="insertKeyword(${stageNum}, '${opt.replace('(재복사)','')}')" class="px-3 py-1.5 bg-white border border-gray-300 rounded hover:bg-green-50 hover:border-green-400 text-sm transition-colors">${opt}</button>`).join('')}
+                    </div>
+                </div>
+            `;
+        }
+        return hintHtml;
+    }
+
+    window.useHint = (stageNum) => {
+        if(state.hintsUsed[stageNum] < 3) state.hintsUsed[stageNum]++;
+        renderStage(); // Re-render to update hint UI
+    };
+
+    window.insertKeyword = (stageNum, word) => {
+        const input = document.getElementById(`input-${stageNum}`);
+        if(input) {
+            input.value += (input.value ? ' ' : '') + word;
+            handleAnswerInput(stageNum, input.value);
+        }
+    };
+
+
+    // --- Individual Stage Rendering ---
+
+    function renderIntro(container) {
+        container.innerHTML = `
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <div class="w-24 h-24 mb-6 rounded-full bg-green-100 flex items-center justify-center border-4 border-white shadow-lg">
+                    <svg class="w-12 h-12 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                </div>
+                <h1 class="text-5xl font-extrabold text-gray-800 tracking-tight mb-4 drop-shadow-sm">온실효과 탐구 워크북</h1>
+                <p class="text-xl text-gray-600 mb-12 max-w-lg">지구의 온도가 어떻게 유지되고 변화하는지 세 가지 실험을 통해 직접 알아봅시다.</p>
+                
+                <div class="flex gap-4">
+                    <button onclick="toggleFullScreen()" class="btn px-6 py-3 rounded-xl bg-white text-green-700 font-bold shadow border border-green-200 hover:bg-green-50 flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
+                        전체화면 모드
+                    </button>
+                    <button onclick="state.stage=1; renderStage();" class="btn px-10 py-3 rounded-xl bg-green-600 text-white font-bold text-lg shadow-lg hover:bg-green-700 hover:shadow-xl">탐구 시작하기 ➔</button>
+                </div>
+            </div>
+        `;
+    }
+
+    function toggleFullScreen() {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(err => {
+                console.log(`Error attempting to enable fullscreen: ${err.message}`);
+            });
+        } else {
+            if (document.exitFullscreen) {
+                document.exitFullscreen();
+            }
+        }
+    }
+
+    // --- Simulation Engines ---
+    let animationFrameId;
+    
+    function startSimulation1() {
+        state.isSimulating = true;
+        let lastTime = performance.now();
+        
+        function loop(currentTime) {
+            if (!state.isSimulating) return;
+            const dt = (currentTime - lastTime) / 1000 * state.speed * 2; // Time multiplier
+            lastTime = currentTime;
+
+            if (state.time < state.maxSimTime) {
+                state.time += dt;
+                // Radiative Equilibrium formula approximation
+                // T = T_env + (T_max - T_env) * (1 - e^-kt)
+                const temp = 20 + 60 * (1 - Math.exp(-0.05 * state.time));
+                
+                // Only push data periodically to avoid massive arrays
+                if (state.time - (state.data[1].time[state.data[1].time.length-1] || 0) > 0.5) {
+                    state.data[1].time.push(state.time);
+                    state.data[1].temp.push(temp);
+                    drawChart1();
+                }
+            }
+            drawExperiment1(state.time);
+            animationFrameId = requestAnimationFrame(loop);
+        }
+        animationFrameId = requestAnimationFrame(loop);
+    }
+
+    function startSimulation2() {
+        state.isSimulating = true;
+        let lastTime = performance.now();
+        
+        function loop(currentTime) {
+            if (!state.isSimulating) return;
+            const dt = (currentTime - lastTime) / 1000 * state.speed * 2;
+            lastTime = currentTime;
+
+            if (state.time < state.maxSimTime) {
+                state.time += dt;
+                // Bare cup: lower max temp
+                const tempBare = 20 + 40 * (1 - Math.exp(-0.05 * state.time));
+                // Glass cup: higher max temp, slightly slower initial rise but overtakes
+                const tempGlass = 20 + 75 * (1 - Math.exp(-0.035 * state.time));
+                
+                if (state.time - (state.data[2].time[state.data[2].time.length-1] || 0) > 0.5) {
+                    state.data[2].time.push(state.time);
+                    state.data[2].tempBare.push(tempBare);
+                    state.data[2].tempGlass.push(tempGlass);
+                    drawChart2();
+                }
+            }
+            drawExperiment2(state.time);
+            animationFrameId = requestAnimationFrame(loop);
+        }
+        animationFrameId = requestAnimationFrame(loop);
+    }
+
+
+    // --- Drawing functions for Canvas ---
+
+    function drawChart1() {
+        const canvas = document.getElementById('chart1');
+        if(!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width; const h = canvas.height;
+        const pad = 40;
+        
+        ctx.clearRect(0, 0, w, h);
+        
+        // Grid & Axes
+        ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        for(let i=0; i<=5; i++) {
+            const y = h - pad - (i/5)*(h-pad*2);
+            ctx.moveTo(pad, y); ctx.lineTo(w-pad, y);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = '#374151'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pad, pad); ctx.lineTo(pad, h-pad); ctx.lineTo(w-pad, h-pad);
+        ctx.stroke();
+
+        // Labels
+        ctx.fillStyle = '#6b7280'; ctx.font = '12px Pretendard'; ctx.textAlign = 'right';
+        ctx.fillText('온도(℃)', pad-5, pad-10);
+        ctx.textAlign = 'center';
+        ctx.fillText('시간', w/2, h-10);
+
+        // Data Line
+        const data = state.data[1];
+        if(data.time.length < 2) return;
+
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        
+        const maxTimeScale = Math.max(state.maxSimTime, data.time[data.time.length-1]);
+        
+        for(let i=0; i<data.time.length; i++) {
+            const x = pad + (data.time[i] / maxTimeScale) * (w - pad*2);
+            const y = h - pad - (data.temp[i] / 100) * (h - pad*2); // Assume max temp 100 for scale
+            if(i===0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        
+        // Current dot
+        const lastX = pad + (data.time[data.time.length-1] / maxTimeScale) * (w - pad*2);
+        const lastY = h - pad - (data.temp[data.temp.length-1] / 100) * (h - pad*2);
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.arc(lastX, lastY, 5, 0, Math.PI*2); ctx.fill();
+    }
+
+    function drawExperiment1(time) {
+        const svg = document.getElementById('exp1-svg');
+        if(!svg) return;
+        // Pulse animation for heat lamp based on time/speed
+        const opacity = 0.6 + Math.sin(time * 5) * 0.2;
+        const beam = svg.querySelector('#heat-beam');
+        if(beam) beam.setAttribute('opacity', opacity);
+        
+        // Update thermometer text
+        const tempText = svg.querySelector('#temp-text');
+        const temps = state.data[1].temp;
+        const currentTemp = temps.length > 0 ? temps[temps.length-1].toFixed(1) : "20.0";
+        if(tempText) tempText.textContent = `${currentTemp} ℃`;
+    }
+
+    function renderStage1(container) {
+        state.time = 0; state.data[1] = { time: [], temp: [] }; // Reset data
+
+        const left = `
+            <h2 class="text-xl font-bold text-gray-800 mb-2">실험 1: 복사 평형</h2>
+            <p class="text-sm text-gray-600 mb-4">전등(태양) 아래 알루미늄 컵(지구)의 온도 변화를 관찰합니다.</p>
+            <div class="flex-1 bg-white rounded-lg border border-gray-200 overflow-hidden flex flex-col items-center p-4">
+                <!-- Experiment Visual -->
+                <svg id="exp1-svg" class="w-full h-48 mb-4" viewBox="0 0 400 200">
+                    <defs>
+                        <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="rgba(252, 211, 77, 0.8)"/>
+                            <stop offset="100%" stop-color="rgba(252, 211, 77, 0)"/>
+                        </linearGradient>
+                    </defs>
+                    <!-- Lamp -->
+                    <path d="M 170 20 Q 200 10 230 20 L 220 50 L 180 50 Z" fill="#4b5563"/>
+                    <circle cx="200" cy="55" r="15" fill="#fcd34d"/>
+                    <!-- Beam -->
+                    <polygon id="heat-beam" points="180,50 220,50 280,180 120,180" fill="url(#beam)"/>
+                    <!-- Cup -->
+                    <rect x="160" y="140" width="80" height="40" rx="5" fill="#9ca3af" stroke="#4b5563" stroke-width="2"/>
+                    <text x="200" y="165" font-family="Pretendard" font-size="12" fill="white" text-anchor="middle">알루미늄 컵</text>
+                    <!-- Thermometer Box -->
+                    <rect x="260" y="130" width="60" height="30" rx="4" fill="#1f2937"/>
+                    <text id="temp-text" x="290" y="150" font-family="monospace" font-size="14" fill="#22c55e" text-anchor="middle">20.0 ℃</text>
+                </svg>
+                <!-- Chart -->
+                <div class="w-full h-48 relative">
+                    <canvas id="chart1" width="600" height="200" class="w-full h-full object-contain"></canvas>
+                </div>
+            </div>
+        `;
+
+        const rightTop = `
+            <div class="absolute -top-4 -left-4 w-10 h-10 bg-green-500 text-white rounded-full flex items-center justify-center font-bold text-xl shadow">Q1</div>
+            <h3 class="text-xl font-bold text-gray-800 mb-3 leading-snug mt-2">시간이 지나면 컵의 온도는 어떻게 될까요?<br>그 이유는 무엇인지 설명해 보세요.</h3>
+            <p class="text-gray-600 text-sm">왼쪽의 그래프가 어떤 모양을 그리는지 관찰하고 답을 작성하세요.</p>
+        `;
+
+        const rightBottom = `
+            <label class="font-bold text-gray-700 mb-2 block">나의 답변 작성</label>
+            <textarea id="input-1" class="w-full flex-1 p-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 resize-none font-sans text-gray-800 bg-white/80" placeholder="관찰한 결과를 바탕으로 자유롭게 적어보세요. (예: 온도가 ~ 하다가 ~ 해진다.)" oninput="handleAnswerInput(1, this.value)">${state.answers[1]}</textarea>
+            <div class="flex justify-between items-end mt-2">
+                <div id="status-1" class="h-6">
+                    ${state.answers[1] ? (keywords[1].some(k => state.answers[1].includes(k)) ? '<span class="text-green-600 font-bold">✅ 핵심 개념 포함됨!</span>' : '<span class="text-gray-400 text-sm">핵심 키워드를 찾아 입력하세요.</span>') : ''}
+                </div>
+                ${getHintUI(1)}
+            </div>
+        `;
+
+        container.innerHTML = getSplitLayout(left, rightTop, rightBottom);
+        startSimulation1();
+    }
+
+
+    // --- Stage 2 ---
+    function drawChart2() {
+        const canvas = document.getElementById('chart2');
+        if(!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width; const h = canvas.height;
+        const pad = 40;
+        
+        ctx.clearRect(0, 0, w, h);
+        
+        // Grid & Axes (Same as 1)
+        ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        for(let i=0; i<=5; i++) {
+            const y = h - pad - (i/5)*(h-pad*2);
+            ctx.moveTo(pad, y); ctx.lineTo(w-pad, y);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = '#374151'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(pad, pad); ctx.lineTo(pad, h-pad); ctx.lineTo(w-pad, h-pad);
+        ctx.stroke();
+
+        // Labels
+        ctx.fillStyle = '#6b7280'; ctx.font = '12px Pretendard'; ctx.textAlign = 'right';
+        ctx.fillText('온도(℃)', pad-5, pad-10);
+        ctx.textAlign = 'center';
+        ctx.fillText('시간', w/2, h-10);
+
+        // Legend
+        ctx.fillStyle = '#ef4444'; ctx.fillRect(w-120, 10, 10, 10);
+        ctx.fillStyle = '#6b7280'; ctx.textAlign = 'left'; ctx.fillText('유리관 없음', w-105, 20);
+        
+        ctx.fillStyle = '#3b82f6'; ctx.fillRect(w-120, 30, 10, 10);
+        ctx.fillStyle = '#6b7280'; ctx.fillText('유리관 있음', w-105, 40);
+
+        const data = state.data[2];
+        if(data.time.length < 2) return;
+        const maxTimeScale = Math.max(state.maxSimTime, data.time[data.time.length-1]);
+
+        // Draw Bare Line
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for(let i=0; i<data.time.length; i++) {
+            const x = pad + (data.time[i] / maxTimeScale) * (w - pad*2);
+            const y = h - pad - (data.tempBare[i] / 100) * (h - pad*2);
+            if(i===0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Draw Glass Line
+        ctx.strokeStyle = '#3b82f6'; ctx.beginPath();
+        for(let i=0; i<data.time.length; i++) {
+            const x = pad + (data.time[i] / maxTimeScale) * (w - pad*2);
+            const y = h - pad - (data.tempGlass[i] / 100) * (h - pad*2);
+            if(i===0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+    }
+
+    function drawExperiment2(time) {
+        const svg = document.getElementById('exp2-svg');
+        if(!svg) return;
+        const opacity = 0.6 + Math.sin(time * 5) * 0.2;
+        const beam = svg.querySelector('#heat-beam2');
+        if(beam) beam.setAttribute('opacity', opacity);
+        
+        const tempsBare = state.data[2].tempBare;
+        const tempsGlass = state.data[2].tempGlass;
+        
+        const textBare = svg.querySelector('#temp-bare');
+        const textGlass = svg.querySelector('#temp-glass');
+        
+        if(textBare && tempsBare.length > 0) textBare.textContent = tempsBare[tempsBare.length-1].toFixed(1);
+        if(textGlass && tempsGlass.length > 0) textGlass.textContent = tempsGlass[tempsGlass.length-1].toFixed(1);
+    }
+
+    function renderStage2(container) {
+        state.time = 0; state.data[2] = { time: [], tempBare: [], tempGlass: [] };
+
+        const left = `
+            <h2 class="text-xl font-bold text-gray-800 mb-2">실험 2: 대기의 역할 (유리관)</h2>
+            <p class="text-sm text-gray-600 mb-4">유리관이 있는 컵과 없는 컵의 평형 온도를 비교합니다.</p>
+            <div class="flex-1 bg-white rounded-lg border border-gray-200 overflow-hidden flex flex-col items-center p-4">
+                <!-- Experiment Visual -->
+                <svg id="exp2-svg" class="w-full h-48 mb-4" viewBox="0 0 500 200">
+                    <defs>
+                        <linearGradient id="beam2" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="rgba(252, 211, 77, 0.6)"/>
+                            <stop offset="100%" stop-color="rgba(252, 211, 77, 0)"/>
+                        </linearGradient>
+                        <linearGradient id="glass" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stop-color="rgba(147, 197, 253, 0.2)"/>
+                            <stop offset="50%" stop-color="rgba(147, 197, 253, 0.1)"/>
+                            <stop offset="100%" stop-color="rgba(147, 197, 253, 0.4)"/>
+                        </linearGradient>
+                    </defs>
+                    <!-- Lamp (Center) -->
+                    <path d="M 220 10 Q 250 0 280 10 L 270 40 L 230 40 Z" fill="#4b5563"/>
+                    <circle cx="250" cy="45" r="15" fill="#fcd34d"/>
+                    <polygon id="heat-beam2" points="230,40 270,40 450,180 50,180" fill="url(#beam2)"/>
+                    
+                    <!-- Left Cup (Bare) -->
+                    <rect x="120" y="140" width="60" height="30" rx="3" fill="#9ca3af" stroke="#4b5563"/>
+                    <text x="150" y="190" font-family="Pretendard" font-size="12" fill="#4b5563" text-anchor="middle">유리관 없음</text>
+                    <rect x="130" y="115" width="40" height="20" rx="2" fill="#1f2937"/>
+                    <text id="temp-bare" x="150" y="130" font-family="monospace" font-size="12" fill="#ef4444" text-anchor="middle">20.0</text>
+
+                    <!-- Right Cup (Glass) -->
+                    <!-- Glass cover -->
+                    <path d="M 310 170 L 310 90 Q 340 70 370 90 L 370 170 Z" fill="url(#glass)" stroke="#60a5fa" stroke-width="2"/>
+                    <rect x="315" y="140" width="50" height="30" rx="3" fill="#9ca3af" stroke="#4b5563"/>
+                    <text x="340" y="190" font-family="Pretendard" font-size="12" fill="#4b5563" text-anchor="middle">유리관 있음</text>
+                    <rect x="320" y="115" width="40" height="20" rx="2" fill="#1f2937"/>
+                    <text id="temp-glass" x="340" y="130" font-family="monospace" font-size="12" fill="#3b82f6" text-anchor="middle">20.0</text>
+                </svg>
+                <!-- Chart -->
+                <div class="w-full h-48 relative">
+                    <canvas id="chart2" width="600" height="200" class="w-full h-full object-contain"></canvas>
+                </div>
+            </div>
+        `;
+
+        const rightTop = `
+            <div class="absolute -top-4 -left-4 w-10 h-10 bg-green-500 text-white rounded-full flex items-center justify-center font-bold text-xl shadow">Q2</div>
+            <h3 class="text-xl font-bold text-gray-800 mb-3 leading-snug mt-2">유리관이 있는 컵의 온도가 더 높은<br>이유는 무엇일까요?</h3>
+            <p class="text-gray-600 text-sm">유리관이 열의 이동을 어떻게 막는지 생각하며 O O 효과라는 단어를 포함해 보세요.</p>
+        `;
+
+        const rightBottom = `
+            <label class="font-bold text-gray-700 mb-2 block">나의 답변 작성</label>
+            <textarea id="input-2" class="w-full flex-1 p-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 resize-none font-sans text-gray-800 bg-white/80" placeholder="유리관의 역할을 설명해 보세요." oninput="handleAnswerInput(2, this.value)">${state.answers[2]}</textarea>
+            <div class="flex justify-between items-end mt-2">
+                <div id="status-2" class="h-6">
+                    ${state.answers[2] ? (keywords[2].some(k => state.answers[2].includes(k)) ? '<span class="text-green-600 font-bold">✅ 핵심 개념 포함됨!</span>' : '<span class="text-gray-400 text-sm">핵심 키워드를 찾아 입력하세요.</span>') : ''}
+                </div>
+                ${getHintUI(2)}
+            </div>
+        `;
+
+        container.innerHTML = getSplitLayout(left, rightTop, rightBottom);
+        startSimulation2();
+    }
+
+
+    // --- Stage 3: Particle System ---
+    let particles = [];
+    class Particle {
+        constructor(x, y, type, vx, vy) {
+            this.x = x; this.y = y; this.type = type; 
+            this.vx = vx; this.vy = vy;
+            this.life = 1;
+            this.active = true;
+        }
+        update(dt) {
+            this.x += this.vx * dt * 50; // speed multiplier
+            this.y += this.vy * dt * 50;
+            // Bounds check
+            if(this.x > 800 || this.x < 0 || this.y > 600 || this.y < 0) this.active = false;
+        }
+        draw(ctx) {
+            ctx.beginPath();
+            if(this.type === 'sun') {
+                ctx.fillStyle = '#fcd34d'; // yellow
+                ctx.arc(this.x, this.y, 3, 0, Math.PI*2);
+            } else if (this.type === 'surface') {
+                ctx.fillStyle = '#ef4444'; // red
+                ctx.arc(this.x, this.y, 4, 0, Math.PI*2);
+            } else if (this.type === 'atmosphere') {
+                ctx.fillStyle = '#3b82f6'; // blue (re-radiation)
+                ctx.arc(this.x, this.y, 4, 0, Math.PI*2);
+            }
+            ctx.fill();
+        }
+    }
+
+    function startSimulation3() {
+        state.isSimulating = true;
+        particles = [];
+        const canvas = document.getElementById('canvas3');
+        if(!canvas) return;
+        const ctx = canvas.getContext('2d');
+        let lastTime = performance.now();
+        let spawnTimer = 0;
+
+        function loop(currentTime) {
+            if (!state.isSimulating) return;
+            const dtRaw = (currentTime - lastTime) / 1000;
+            const dt = dtRaw * state.speed;
+            lastTime = currentTime;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Static Elements
+            // Sun
+            ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(0, canvas.height/2, 80, 0, Math.PI*2); ctx.fill();
+            
+            // Moon (Top Right)
+            ctx.fillStyle = '#9ca3af'; ctx.beginPath(); ctx.arc(650, 150, 60, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = 'white'; ctx.font = 'bold 16px Pretendard'; ctx.textAlign = 'center'; ctx.fillText('달 (대기 없음)', 650, 240);
+
+            // Earth (Bottom Right)
+            ctx.fillStyle = '#10b981'; ctx.beginPath(); ctx.arc(650, 450, 60, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = 'white'; ctx.fillText('지구 (대기 있음)', 650, 540);
+
+            // Atmosphere (Earth)
+            if(state.atmosphereOn) {
+                ctx.strokeStyle = 'rgba(147, 197, 253, 0.5)';
+                ctx.lineWidth = 15;
+                ctx.beginPath(); ctx.arc(650, 450, 85, 0, Math.PI*2); ctx.stroke();
+            }
+
+            // Spawning logic
+            spawnTimer += dt;
+            if(spawnTimer > 0.1) {
+                spawnTimer = 0;
+                // Sun -> Moon
+                particles.push(new Particle(80, canvas.height/2, 'sun', 4, (150 - canvas.height/2)/150));
+                // Sun -> Earth
+                particles.push(new Particle(80, canvas.height/2, 'sun', 4, (450 - canvas.height/2)/150));
+            }
+
+            // Update & Draw Particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.update(dt);
+                
+                // Interaction logic
+                if (p.type === 'sun') {
+                    // Hit Moon?
+                    const distMoon = Math.hypot(p.x - 650, p.y - 150);
+                    if (distMoon < 60) {
+                        p.active = false;
+                        // Moon emits surface energy directly to space (leftwards)
+                        if(Math.random() < 0.5) particles.push(new Particle(600, 150 + (Math.random()*40-20), 'surface', -2, (Math.random()-0.5)));
+                    }
+                    // Hit Earth?
+                    const distEarth = Math.hypot(p.x - 650, p.y - 450);
+                    if (distEarth < 60) {
+                        p.active = false;
+                        // Earth emits surface energy
+                        if(Math.random() < 0.5) particles.push(new Particle(600, 450 + (Math.random()*40-20), 'surface', -2, (Math.random()-0.5)));
+                    }
+                } else if (p.type === 'surface' && p.y > 300) { // Earth's emitted energy
+                    // Check atmosphere interaction
+                    const distCenter = Math.hypot(p.x - 650, p.y - 450);
+                    // Atmosphere boundary is around radius 85
+                    if (state.atmosphereOn && distCenter > 75 && distCenter < 95 && p.vx < 0) {
+                        // 80% absorbed by atmosphere
+                        if (Math.random() < 0.8) {
+                            p.active = false;
+                            // Re-radiate: 1 to space, 1 back to earth
+                            particles.push(new Particle(p.x - 5, p.y, 'atmosphere', -2, (Math.random()-0.5))); // To space
+                            particles.push(new Particle(p.x + 5, p.y, 'atmosphere', 2, (Math.random()-0.5)));  // Back to surface
+                        }
+                    }
+                }
+
+                if (!p.active) particles.splice(i, 1);
+                else p.draw(ctx);
+            }
+
+            animationFrameId = requestAnimationFrame(loop);
+        }
+        animationFrameId = requestAnimationFrame(loop);
+    }
+
+    window.toggleAtmosphere = () => {
+        state.atmosphereOn = !state.atmosphereOn;
+        const btn = document.getElementById('atm-btn');
+        if(state.atmosphereOn) {
+            btn.classList.remove('bg-gray-200', 'text-gray-700');
+            btn.classList.add('bg-blue-500', 'text-white', 'shadow-inner');
+            btn.innerHTML = '대기 에너지 효과: 켜짐 ON';
+        } else {
+            btn.classList.add('bg-gray-200', 'text-gray-700');
+            btn.classList.remove('bg-blue-500', 'text-white', 'shadow-inner');
+            btn.innerHTML = '대기 에너지 효과: 꺼짐 OFF';
+        }
+    }
+
+    function renderStage3(container) {
+        state.atmosphereOn = false; // default
+        const left = `
+            <div class="flex justify-between items-center mb-2">
+                <h2 class="text-xl font-bold text-gray-800">실험 3: 지구와 달 비교</h2>
+                <button id="atm-btn" onclick="toggleAtmosphere()" class="px-4 py-2 rounded-full font-bold text-sm bg-gray-200 text-gray-700 transition-colors border border-gray-300">
+                    대기 에너지 효과: 꺼짐 OFF
+                </button>
+            </div>
+            <p class="text-sm text-gray-600 mb-2">대기 버튼을 눌러 지구에서 빠져나가는 열(빨간색)이 어떻게 변하는지 관찰하세요.</p>
+            <div class="flex-1 bg-[#0f172a] rounded-lg border border-gray-700 overflow-hidden relative">
+                <canvas id="canvas3" width="800" height="600" class="w-full h-full object-cover"></canvas>
+                <!-- Legend overlay -->
+                <div class="absolute bottom-4 left-4 bg-white/10 backdrop-blur p-2 rounded text-xs text-white border border-white/20">
+                    <div class="flex items-center gap-2 mb-1"><span class="w-3 h-3 rounded-full bg-yellow-400"></span> 태양 복사 에너지</div>
+                    <div class="flex items-center gap-2 mb-1"><span class="w-3 h-3 rounded-full bg-red-500"></span> 지표 방출 에너지</div>
+                    <div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full bg-blue-500"></span> 대기 재복사 에너지</div>
+                </div>
+            </div>
+        `;
+
+        const rightTop = `
+            <div class="absolute -top-4 -left-4 w-10 h-10 bg-green-500 text-white rounded-full flex items-center justify-center font-bold text-xl shadow">Q3</div>
+            <h3 class="text-xl font-bold text-gray-800 mb-3 leading-snug mt-2">대기가 있는 지구와 없는 달의<br>에너지 흐름은 어떤 차이가 있나요?</h3>
+            <p class="text-gray-600 text-sm">대기가 지표에서 나오는 에너지를 어떻게 하는지 (흡수/방출/재복사) 적어보세요.</p>
+        `;
+
+        const rightBottom = `
+            <label class="font-bold text-gray-700 mb-2 block">나의 답변 작성</label>
+            <textarea id="input-3" class="w-full flex-1 p-4 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 resize-none font-sans text-gray-800 bg-white/80" placeholder="대기의 역할을 중심으로 서술하세요." oninput="handleAnswerInput(3, this.value)">${state.answers[3]}</textarea>
+            <div class="flex justify-between items-end mt-2">
+                <div id="status-3" class="h-6">
+                    ${state.answers[3] ? (keywords[3].some(k => state.answers[3].includes(k)) ? '<span class="text-green-600 font-bold">✅ 핵심 개념 포함됨!</span>' : '<span class="text-gray-400 text-sm">핵심 키워드를 찾아 입력하세요.</span>') : ''}
+                </div>
+                ${getHintUI(3)}
+            </div>
+        `;
+
+        container.innerHTML = getSplitLayout(left, rightTop, rightBottom);
+        startSimulation3();
+    }
+
+
+    // --- Stage 4: Synthesis ---
+    function renderStage4(container) {
+        let summaries = '';
+        for(let i=1; i<=3; i++) {
+            const q = i === 1 ? "시간이 지나면 컵의 온도는 어떻게 될까요?" : 
+                      i === 2 ? "유리관이 있는 컵의 온도가 더 높은 이유는?" : "대기가 있는 지구와 없는 달의 차이는?";
+            summaries += `
+                <div class="mb-4 bg-green-50 p-3 rounded-lg border border-green-100">
+                    <div class="font-bold text-green-800 text-sm mb-1">Q${i}. ${q}</div>
+                    <div class="text-gray-700 text-sm">${state.answers[i] || '<span class="text-red-400 italic">답변 없음</span>'}</div>
+                </div>
+            `;
+        }
+
+        const left = `
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">지금까지의 탐구 기록</h2>
+            <div class="flex-1 overflow-y-auto pr-2">
+                ${summaries}
+            </div>
+        `;
+
+        const rightTop = `
+            <div class="absolute -top-4 -left-4 w-10 h-10 bg-indigo-500 text-white rounded-full flex items-center justify-center font-bold text-xl shadow">★</div>
+            <h3 class="text-2xl font-bold text-gray-800 mb-2 mt-2">종합 정리하기</h3>
+            <p class="text-gray-600">앞서 탐구한 세 가지 실험 결과를 종합하여, <b>지구와 달의 평균 온도 차이가 나는 이유를 '복사 평형'과 '온실 효과'를 포함하여</b> 서술해 보세요.</p>
+        `;
+
+        const rightBottom = `
+            <textarea class="w-full flex-1 p-5 border-2 border-indigo-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none font-sans text-gray-800 bg-white leading-relaxed text-lg" placeholder="여기에 종합 결론을 작성하세요..." oninput="handleAnswerInput(4, this.value)">${state.answers[4]}</textarea>
+            <p class="text-xs text-gray-400 mt-2 text-right">최소 10자 이상 작성해야 다음으로 넘어갈 수 있습니다.</p>
+        `;
+
+        container.innerHTML = getSplitLayout(left, rightTop, rightBottom);
+    }
+
+    // --- Stage 5: Student Info ---
+    function renderStage5(container) {
+        container.innerHTML = `
+            <div class="w-full max-w-md mx-auto my-auto glass-panel p-8">
+                <h2 class="text-2xl font-bold text-center text-gray-800 mb-6">탐구 보고서 제출자 정보</h2>
+                <div class="space-y-4">
+                    <div class="flex gap-4">
+                        <div class="flex-1">
+                            <label class="block text-sm font-bold text-gray-700 mb-1">학년</label>
+                            <input type="number" id="si-grade" value="${state.studentInfo.grade}" class="w-full px-4 py-2 border rounded focus:ring-2 focus:ring-green-500 outline-none" oninput="updateStudentInfo('grade', this.value)">
+                        </div>
+                        <div class="flex-1">
+                            <label class="block text-sm font-bold text-gray-700 mb-1">반</label>
+                            <input type="number" id="si-class" value="${state.studentInfo.class}" class="w-full px-4 py-2 border rounded focus:ring-2 focus:ring-green-500 outline-none" oninput="updateStudentInfo('class', this.value)">
+                        </div>
+                        <div class="flex-1">
+                            <label class="block text-sm font-bold text-gray-700 mb-1">번호</label>
+                            <input type="number" id="si-num" value="${state.studentInfo.num}" class="w-full px-4 py-2 border rounded focus:ring-2 focus:ring-green-500 outline-none" oninput="updateStudentInfo('num', this.value)">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-1">이름</label>
+                        <input type="text" id="si-name" value="${state.studentInfo.name}" class="w-full px-4 py-2 border rounded focus:ring-2 focus:ring-green-500 outline-none" oninput="updateStudentInfo('name', this.value)">
+                    </div>
+                </div>
+                <p class="text-sm text-center text-gray-500 mt-6">모든 정보를 입력해야 결과 보고서를 확인할 수 있습니다.</p>
+            </div>
+        `;
+    }
+
+    window.updateStudentInfo = (key, val) => {
+        state.studentInfo[key] = val;
+        checkNextButtonCondition();
+    };
+
+    // --- Stage 6: Report & Export ---
+    function renderStage6(container) {
+        // Validation Checks
+        const isAllValid = state.validations[1] && state.validations[2] && state.validations[3];
+        const isDataSufficient = state.data[1].time.length > 5 && state.data[2].time.length > 5;
+        const canDownload = isAllValid && isDataSufficient;
+
+        const info = state.studentInfo;
+        const dateStr = new Date().toLocaleDateString('ko-KR');
+
+        container.innerHTML = `
+            <div class="w-full h-full flex flex-col items-center overflow-y-auto pb-10 pt-4">
+                
+                <!-- Report Card (Target for dom-to-image) -->
+                <div id="report-card" class="bg-white rounded-xl shadow-xl border border-gray-200 overflow-hidden flex flex-col" style="width: 896px; min-height: 1100px;">
+                    <!-- Header -->
+                    <div class="bg-green-700 text-white p-6 flex justify-between items-end shrink-0 whitespace-nowrap">
+                        <div>
+                            <h1 class="text-3xl font-black tracking-tight mb-2">온실효과 탐구 결과 보고서</h1>
+                            <p class="text-green-100">가상 실험 시뮬레이션 기반 탐구 워크북</p>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-xl font-bold bg-white/20 px-4 py-1 rounded inline-block mb-1">${info.grade}학년 ${info.class}반 ${info.num}번 ${info.name}</div>
+                            <div class="text-sm text-green-200">탐구 일자: ${dateStr}</div>
+                        </div>
+                    </div>
+
+                    <!-- Body -->
+                    <div class="p-8 flex-1 flex flex-col gap-6">
+                        
+                        <!-- Stage 1 & 2 Row -->
+                        <div class="flex gap-6">
+                            <!-- S1 -->
+                            <div class="flex-1 bg-gray-50 p-4 rounded-lg border border-gray-200">
+                                <h3 class="font-bold text-lg text-gray-800 mb-2 border-b pb-2 flex justify-between">
+                                    <span>[실험1] 복사 평형</span>
+                                    ${state.validations[1] ? '<span class="text-green-600">✅</span>' : '<span class="text-red-500">❌</span>'}
+                                </h3>
+                                <div class="h-32 mb-2 bg-white border rounded">
+                                    <canvas id="rep-chart1" width="300" height="120" class="w-full h-full"></canvas>
+                                </div>
+                                <p class="text-xs font-bold text-gray-500 mb-1">나의 답변:</p>
+                                <p class="text-sm text-gray-800 bg-white p-2 border rounded min-h-[60px]">${state.answers[1]}</p>
+                            </div>
+                            
+                            <!-- S2 -->
+                            <div class="flex-1 bg-gray-50 p-4 rounded-lg border border-gray-200">
+                                <h3 class="font-bold text-lg text-gray-800 mb-2 border-b pb-2 flex justify-between">
+                                    <span>[실험2] 대기의 역할</span>
+                                    ${state.validations[2] ? '<span class="text-green-600">✅</span>' : '<span class="text-red-500">❌</span>'}
+                                </h3>
+                                <div class="h-32 mb-2 bg-white border rounded">
+                                    <canvas id="rep-chart2" width="300" height="120" class="w-full h-full"></canvas>
+                                </div>
+                                <p class="text-xs font-bold text-gray-500 mb-1">나의 답변:</p>
+                                <p class="text-sm text-gray-800 bg-white p-2 border rounded min-h-[60px]">${state.answers[2]}</p>
+                            </div>
+                        </div>
+
+                        <!-- Stage 3 Row -->
+                        <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                            <h3 class="font-bold text-lg text-gray-800 mb-2 border-b pb-2 flex justify-between">
+                                <span>[실험3] 지구와 달의 에너지 흐름 비교</span>
+                                ${state.validations[3] ? '<span class="text-green-600">✅</span>' : '<span class="text-red-500">❌</span>'}
+                            </h3>
+                            <p class="text-xs font-bold text-gray-500 mb-1">나의 답변:</p>
+                            <p class="text-sm text-gray-800 bg-white p-3 border rounded">${state.answers[3]}</p>
+                        </div>
+
+                        <!-- Final Synthesis -->
+                        <div class="bg-indigo-50 p-5 rounded-lg border border-indigo-200 flex-1">
+                            <h3 class="font-bold text-xl text-indigo-900 mb-3 border-b border-indigo-200 pb-2 flex items-center gap-2">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"></path></svg>
+                                최종 탐구 결론
+                            </h3>
+                            <p class="text-base text-gray-800 leading-relaxed whitespace-pre-wrap">${state.answers[4]}</p>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div class="mt-6 flex flex-col items-center gap-4 bg-white p-6 rounded-xl shadow-lg border border-gray-200 z-10 sticky bottom-4">
+                    ${!isAllValid ? `<p class="text-red-600 font-bold">⚠️ 모든 단계의 핵심 키워드를 포함해야 이미지를 저장할 수 있습니다.</p>` : ''}
+                    ${!isDataSufficient ? `<p class="text-red-600 font-bold">⚠️ 실험 데이터가 부족합니다. 이전 단계로 돌아가 시뮬레이션을 충분히 진행하세요.</p>` : ''}
+                    
+                    <button id="btn-download" onclick="saveReportImage()" class="px-8 py-4 rounded-xl font-bold text-lg text-white shadow-lg transition-all ${canDownload ? 'bg-green-600 hover:bg-green-700 hover:scale-105' : 'bg-gray-400 cursor-not-allowed'}" ${!canDownload ? 'disabled' : ''}>
+                        <svg class="w-6 h-6 inline mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        결과 보고서 이미지로 저장하기
+                    </button>
+                </div>
+
+            </div>
+        `;
+
+        // Draw Mini Charts slightly delayed to ensure DOM is ready
+        setTimeout(() => {
+            drawMiniChart1();
+            drawMiniChart2();
+        }, 100);
+    }
+
+    function drawMiniChart1() {
+        const canvas = document.getElementById('rep-chart1');
+        if(!canvas || state.data[1].time.length === 0) return;
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width; const h = canvas.height;
+        const pad = 10;
+        
+        ctx.clearRect(0, 0, w, h);
+        const data = state.data[1];
+        const maxTimeScale = Math.max(state.maxSimTime, data.time[data.time.length-1]);
+
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for(let i=0; i<data.time.length; i++) {
+            const x = pad + (data.time[i] / maxTimeScale) * (w - pad*2);
+            const y = h - pad - (data.temp[i] / 100) * (h - pad*2);
+            if(i===0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+    }
+
+    function drawMiniChart2() {
+        const canvas = document.getElementById('rep-chart2');
+        if(!canvas || state.data[2].time.length === 0) return;
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width; const h = canvas.height;
+        const pad = 10;
+        
+        ctx.clearRect(0, 0, w, h);
+        const data = state.data[2];
+        const maxTimeScale = Math.max(state.maxSimTime, data.time[data.time.length-1]);
+
+        // Bare Line
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for(let i=0; i<data.time.length; i++) {
+            const x = pad + (data.time[i] / maxTimeScale) * (w - pad*2);
+            const y = h - pad - (data.tempBare[i] / 100) * (h - pad*2);
+            if(i===0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Glass Line
+        ctx.strokeStyle = '#3b82f6'; ctx.beginPath();
+        for(let i=0; i<data.time.length; i++) {
+            const x = pad + (data.time[i] / maxTimeScale) * (w - pad*2);
+            const y = h - pad - (data.tempGlass[i] / 100) * (h - pad*2);
+            if(i===0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+    }
+
+    // --- Image Export Logic (STRICT REQUIREMENTS APPLIED) ---
+    window.saveReportImage = async () => {
+        const btn = document.getElementById('btn-download');
+        const originalText = btn.innerHTML;
+        btn.innerHTML = '저장 중... 잠시만 기다려주세요.';
+        btn.disabled = true;
+
+        const original = document.getElementById('report-card');
+        // 1. Clone the node
+        const clone = original.cloneNode(true);
+        
+        // 2. Force styles to prevent cutoff/scale issues
+        clone.style.width = '896px'; // Explicit width
+        clone.style.transform = 'none'; // Remove scaling
+        clone.style.position = 'absolute';
+        clone.style.top = '-10000px';
+        clone.style.left = '-10000px';
+        clone.style.zIndex = '-1000';
+        clone.style.margin = '0';
+        clone.style.padding = '0';
+        
+        // Append to body (off-screen)
+        document.body.appendChild(clone);
+
+        // Copy canvas contents manually since cloneNode doesn't copy canvas pixel data
+        const origCanvas1 = original.querySelector('#rep-chart1');
+        const origCanvas2 = original.querySelector('#rep-chart2');
+        const cloneCanvas1 = clone.querySelector('#rep-chart1');
+        const cloneCanvas2 = clone.querySelector('#rep-chart2');
+        if(origCanvas1 && cloneCanvas1) cloneCanvas1.getContext('2d').drawImage(origCanvas1, 0, 0);
+        if(origCanvas2 && cloneCanvas2) cloneCanvas2.getContext('2d').drawImage(origCanvas2, 0, 0);
+
+        // Wait a bit for fonts to ensure rendering
+        await new Promise(r => setTimeout(r, 500));
+
+        try {
+            const dataUrl = await domtoimage.toPng(clone, { 
+                bgcolor: '#ffffff',
+                width: 896, // Explicit width for domtoimage
+                height: clone.offsetHeight
+            });
+            const link = document.createElement('a');
+            link.download = `온실효과_탐구보고서_${state.studentInfo.grade}_${state.studentInfo.class}_${state.studentInfo.name}.png`;
+            link.href = dataUrl;
+            link.click();
+        } catch (error) {
+            console.error('Image generation failed:', error);
+            alert('이미지 저장에 실패했습니다. 브라우저를 업데이트하거나 다시 시도해주세요.');
+        } finally {
+            // 3. Remove clone
+            document.body.removeChild(clone);
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+        }
+    };
+
+    // Run init
+    window.onload = init;
+
+</script>
+</body>
+</html>
